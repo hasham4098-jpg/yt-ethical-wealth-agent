@@ -1,0 +1,14 @@
+{
+  "channel_name": "Wealth & Wisdom Global",
+  "niche": "Global Business Empires, Economics & Ethical Wealth",
+  "language": "en",
+  "audience": "Global (Muslim and Non-Muslim)",
+  "target_minutes": 8,
+  "scene_count": 8,
+  "voice": "en-US-AndrewMultilingualNeural",
+  "voice_rate": "-2%",
+  "default_privacy_status": "unlisted",
+  "category_id": "27",
+  "made_for_kids": false,
+  "contains_synthetic_media_disclosure": true
+}
