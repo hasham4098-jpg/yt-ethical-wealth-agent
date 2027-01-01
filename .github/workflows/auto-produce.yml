@@ -1,0 +1,111 @@
+name: Auto-Produce YouTube Documentary
+
+on:
+  schedule:
+    # Runs twice per week (Tuesday & Friday at 10:00 UTC)
+    - cron: "0 10 * * 2,5"
+  workflow_dispatch:
+    inputs:
+      topic_id:
+        description: "Optional topic ID from queue/topics.json"
+        required: false
+        default: ""
+      provider:
+        description: "LLM provider (auto, groq, gemini, fallback)"
+        required: false
+        default: "auto"
+      upload:
+        description: "Upload to YouTube (requires OAuth secrets)"
+        required: false
+        type: boolean
+        default: false
+      privacy:
+        description: "YouTube privacy status (unlisted recommended)"
+        required: false
+        default: "unlisted"
+      dry_run:
+        description: "Script-only dry run (no video render)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout orchestrator
+        uses: actions/checkout@v4
+
+      - name: Checkout script & SEO engine
+        uses: actions/checkout@v4
+        with:
+          repository: hasham4098-jpg/yt-script-seo-engine
+          path: external/yt-script-seo-engine
+
+      - name: Checkout media render studio
+        uses: actions/checkout@v4
+        with:
+          repository: hasham4098-jpg/yt-media-render-studio
+          path: external/yt-media-render-studio
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg and fonts
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r external/yt-script-seo-engine/requirements.txt
+          pip install -r external/yt-media-render-studio/requirements.txt
+
+      - name: Run documentary automation pipeline
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          ARGS="--provider ${{ github.event.inputs.provider || 'auto' }}"
+          if [ -n "${{ github.event.inputs.topic_id }}" ]; then
+            ARGS="$ARGS --topic-id ${{ github.event.inputs.topic_id }}"
+          fi
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ github.event.inputs.upload }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then
+            ARGS="$ARGS --upload --privacy ${{ github.event.inputs.privacy || 'unlisted' }}"
+          fi
+          PYTHONPATH=. python3 -m src.pipeline $ARGS
+
+      - name: Upload episode artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-episode-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 14
+
+      - name: Commit updated topic queue
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet queue/topics.json; then
+            git add queue/topics.json
+            git commit -m "chore: update topic queue after run #${{ github.run_number }}"
+            git push
+          fi
